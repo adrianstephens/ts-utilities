@@ -35,10 +35,24 @@ export default tslint.config(
 		},
 	},
 	{
-		files: ["src/*.ts"],
+		// Type-aware linting for the actual package source (matches tsconfig.json's
+		// rootDir/include).
+		files: ["src/**/*.ts"],
 		languageOptions: {
 			parserOptions: {
 				project: './tsconfig.json',
+				tsconfigRootDir: dirname(fileURLToPath(import.meta.url))
+			}
+		}
+	},
+	{
+		// Everything else (test/, hidden/, etc.) isn't part of tsconfig.json's
+		// program, so just parse it -- no `project`, so no type-aware rules, but
+		// also no ambiguous tsconfigRootDir auto-detection across sibling packages.
+		files: ["**/*.ts"],
+		ignores: ["src/**/*.ts"],
+		languageOptions: {
+			parserOptions: {
 				tsconfigRootDir: dirname(fileURLToPath(import.meta.url))
 			}
 		}

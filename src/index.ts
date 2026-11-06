@@ -11,6 +11,8 @@ export * as bits from './bits';
 export * as array from './array';
 export * as async from './async';
 export * as insensitive from './insensitive';
+export * as random from './random';
+export * as colors from './colors';
 
 //-----------------------------------------------------------------------------
 // handy generic functions
