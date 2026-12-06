@@ -1103,7 +1103,8 @@ export const XKCD_COLORS: Record<string, number> = {
 	'purple':						0x7e1e9c,
 };
 
-// A name, case-insensitively, as OpenSCAD lowers it. The xkcd: names are not carried over; they are reported unknown.
+// A colour as r, g, b, a (each 0..1), from a name of WEB_COLORS (or, with options.xkcd, the default, XKCD_COLORS), in any case,
+// or #rgb, #rgba, #rrggbb or #rrggbbaa; undefined for anything else.
 export function lookupColor(name: string, options: { xkcd: boolean } = { xkcd: true }): [number, number, number, number] | undefined {
 	const lower = name.toLowerCase();
 	let web		= WEB_COLORS[lower] ?? (options.xkcd ? XKCD_COLORS[lower] : undefined);

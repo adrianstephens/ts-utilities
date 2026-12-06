@@ -1,35 +1,29 @@
+//-----------------------------------------------------------------------------
+//	objects
+//-----------------------------------------------------------------------------
 
-export function map<T, U>(obj: Record<string, T>, func:(x:[k:string, v:T])=>[k:string, v:U]) : Record<string, U> {
-	return Object.fromEntries(Object.entries(obj).map(x => func(x)));
+function isPlain(value: unknown): value is Record<string, any> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function filter<T>(obj: Record<string, T>, func:(x:[k:string, v:T])=>boolean) : Record<string, T> {
-	return Object.fromEntries(Object.entries(obj).filter(x => func(x)));
-}
-
-export function merge(...list: Record<string, any>[]) {
-	function isObject(value: any): value is Record<string, any> {
-		return typeof value === 'object' && value !== null;
-	}
-
+// The objects merged deeply, later ones winning, into a new object: nested objects are merged, anything else (arrays included) is
+// replaced. None of those given is changed.
+export function merge(...list: Record<string, any>[]): Record<string, any> {
 	function recurse(target: Record<string, any>, source: Record<string, any>) {
 		for (const key in source) {
-			if (isObject(source[key]) && isObject(target[key]))
-				recurse(target[key], source[key]);
-			else
-				target[key] = source[key];
+			const value = source[key];
+			target[key] = isPlain(value) ? recurse(isPlain(target[key]) ? target[key] : {}, value) : value;
 		}
 		return target;
 	}
-	
 	return list.reduce((merged, r) => recurse(merged, r), {});
 }
 
-export function isEmpty(obj: object) : boolean {
+export function isEmpty(obj: object): boolean {
 	return Object.keys(obj).length === 0;
 }
 
-export function clone<T extends object>(obj: T) : T {
+// a shallow copy, of the same prototype
+export function clone<T extends object>(obj: T): T {
 	return Object.assign(Object.create(Object.getPrototypeOf(obj)), obj);
 }
-

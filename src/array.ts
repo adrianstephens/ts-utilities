@@ -1,9 +1,11 @@
 
-import {compare as _compare, less} from './index';
-
 //-----------------------------------------------------------------------------
 //	array
 //-----------------------------------------------------------------------------
+
+// (the comparisons of index.ts, kept here so the two modules do not import each other)
+const _compare	= <T>(a: T, b: T) => a < b ? -1 : a > b ? 1 : 0;
+const less		= <T>(a: T, b: T) => a < b;
 
 //remove element of array
 export function remove<T>(array: T[], item: T) {
@@ -34,17 +36,19 @@ export function equal<T>(arr1: T[], arr2: T[]): boolean {
 	return true;
 }
 
+// reverses array[start..end] in place (end inclusive)
 export function reverse<T>(array: T[], start: number, end: number): void {
-    while (start < end) {
-        [array[start], array[end]] = [array[end], array[start]];
-        start++;
-        end--;
-    }
+	while (start < end) {
+		[array[start], array[end]] = [array[end], array[start]];
+		start++;
+		end--;
+	}
 }
 
+// rotates array[start..end) in place, `shift` places towards the end ([a, b, c, d] by 1 is [d, a, b, c])
 export function rotate<T>(array: T[], start: number, end: number, shift: number): void {
-    const length = end - start;
-    if (length > 1 && shift % length) {
+	const length = end - start;
+	if (length > 1 && shift % length) {
 		shift = ((shift % length) + length) % length;
 		reverse(array, start, end - 1);
 		reverse(array, start, start + shift - 1);
@@ -52,31 +56,8 @@ export function rotate<T>(array: T[], start: number, end: number, shift: number)
 	}
 }
 
-export function make<T>(n: number, constructor: new () => T): T[] {
-	return Array.from({length: n}, () => new constructor());
-}
 
-export function* lazySlice<T>(array: T[], start?: number, end?: number): Generator<T> {
-	const len = array.length;
-	if (start === undefined)
-		start = 0;
-	else if (start < 0)
-		start = Math.max(len + start, 0);
-	else
-		start = Math.min(start, len);
-
-	if (end === undefined)
-		end = len;
-	else if (end < 0)
-		end = Math.max(len + end, 0);
-	else
-		end = Math.min(end, len);
-
-	for (let i = start; i < end; i++)
-		yield array[i];
-}
-
-
+// the first index whose element is not `func`(element, value) (not less than it, by default), in a sorted array
 export function lowerBound<T>(array: T[], value: T, func: (a: T, b: T, i: number) => boolean = less) {
 	let i = 0;
 	for (let n = array.length; n; n >>= 1) {

@@ -18,10 +18,42 @@ npm install @isopodlabs/utilities
 
 ```typescript
 import * as utils from '@isopodlabs/utilities';
-import { DeferredPromise, regex } from '@isopodlabs/utilities';
+import { regex, Lazy } from '@isopodlabs/utilities';
 import * as glob from '@isopodlabs/utilities/glob';
 import * as insensitive from '@isopodlabs/utilities/insensitive';
+import { progress, type Progress } from '@isopodlabs/utilities/progress';
 ```
+
+The package is both CommonJS (`dist/`) and ES modules (`esm/`), so it can be imported in a browser as well as in Node.
+
+## Migrating from 1.x
+
+| 1.x | 2.0 |
+|---|---|
+| `map`, `filter`, `reduce`, `find`, `forEach` (iterables) | `Array.from(iterable, fn)`, or iterator helpers (`iterable.values().filter(...)`) |
+| `iterator.remove` | `array.remove` on an array |
+| `partition` | `Object.groupBy` / `Map.groupBy` |
+| `lowerBound`, `min`, `max`, `argmin`, `argmax` at the top level | `array.lowerBound` etc. |
+| `union`, `difference` | `Set.prototype.union`, `.difference`, `.intersection` |
+| `DeferredPromise` | `Promise.withResolvers()` |
+| `parallel(...fns)`, `serial(...fns)` | `Promise.all(fns.map(f => f()))`, `async.mapSerial(fns, f => f())` |
+| `array.make(n, C)`, `array.lazySlice` | `Array.from({length: n}, () => new C())`, `array.values().drop(a).take(n)` |
+| `async.reduce` | a `for await` loop |
+| `obj.map`, `obj.filter` | `Object.fromEntries(Object.entries(o).map(...))` |
+| `insensitive.Record2` | `insensitive.Record` (keys are kept upper case) |
+| `bits.highestClear`, `bits.countClear` | gone: they had no meaning for non-negative numbers |
+| `random.seedOf` | gone (it was OpenSCAD's seed hash); `random.MT19937` stays |
+
+Behaviour that changed, as fixes:
+- `firstOf`/`lastOf` find the first/last of *any* of the characters, and return -1 for none (so `splitFirstOf`/`splitLastOf` give `undefined` for a missing separator).
+- `replace` (and the other replacing functions) throw for a regex without the `g` (or `y`) flag rather than looping forever; `replace` starts from the beginning whatever `lastIndex` was.
+- `StringParser.exec` gives the match's index in the whole subject.
+- `regex` only takes a `#` as a comment when it is neither escaped nor in a class, and keeps `0` (and a RegExp, as its source) put in with `${}`.
+- `bits.lowestSet` is right for negative numbers (and so `lowestClear` for all); `bits.reverse` reverses within the bits a number needs, for numbers and bigints alike.
+- `glob`: POSIX classes work (also within a bracket, `[[:alpha:]_]`), `a/**/b` matches `a/b`, `?` does not match `/`, `{a,b}` makes no capturing group, `toReMulti` anchors each pattern, and errors throw rather than being logged. The regexes use the `v` flag.
+- `obj.merge` no longer changes the objects it is given, and replaces arrays rather than merging them by index.
+- `insensitive.Record` finds keys given in any case.
+- `async.filter` works on a generator; `makeCache` and `Lazy` keep falsy and `undefined` values.
 
 ## Core Features
 
@@ -37,9 +69,6 @@ const results = await async.map([1, 2, 3], async (n) => n * 2);
 
 // Serial async map (one at a time)
 const results = await async.mapSerial([1, 2, 3], async (n) => n * 2);
-
-// Async reduce
-const sum = await async.reduce([1, 2, 3], async (acc, n) => acc + n, 0);
 
 // Async filter
 const evens = await async.filter([1, 2, 3, 4], async (n) => n % 2 === 0);
@@ -72,54 +101,12 @@ array.reverse(arr, 0, arr.length - 1);
 // Rotate elements
 array.rotate(arr, 0, arr.length, 1);
 
-// Create array of instances
-const instances = array.make(5, MyClass);
-
-// Lazy slice generator
-for (const item of array.lazySlice([1, 2, 3, 4, 5], 1, 4)) {
-console.log(item);
-}
-```
-
-### Algorithm Utilities
-
-```typescript
-import { partition, lowerBound, min, max, argmin, argmax } from '@isopodlabs/utilities';
-
-// Partition by predicate
-const { true: evens, false: odds } = partition([1, 2, 3, 4], n => n % 2 === 0);
-
 // Binary search lower bound
-const index = lowerBound([1, 2, 4, 5], 3);
+const index = array.lowerBound([1, 2, 4, 5], 3);
 
-// Find minimum/maximum
-const minimum = min([3, 1, 4, 1, 5]);
-const maximum = max([3, 1, 4, 1, 5]);
-
-// Find index of min/max
-const minIndex = argmin([3, 1, 4, 1, 5]);
-const maxIndex = argmax([3, 1, 4, 1, 5]);
-```
-
-### Iterator Utilities
-
-```typescript
-import { map, filter, reduce, find, forEach } from '@isopodlabs/utilities';
-
-// Map over any iterable
-const doubled = map([1, 2, 3], n => n * 2);
-
-// Filter iterable
-const evens = filter([1, 2, 3, 4], n => n % 2 === 0);
-
-// Reduce iterable
-const sum = reduce([1, 2, 3], (acc, n) => acc + n, 0);
-
-// Find first match
-const first = find([1, 2, 3], n => n > 1); // returns 2
-
-// ForEach with index
-forEach([1, 2, 3], (n, i) => console.log(`${i}: ${n}`));
+// Find minimum/maximum, and their indices
+const minimum = array.min([3, 1, 4, 1, 5]);
+const maxIndex = array.argmax([3, 1, 4, 1, 5]);
 ```
 
 ### Object Utilities
@@ -127,13 +114,7 @@ forEach([1, 2, 3], (n, i) => console.log(`${i}: ${n}`));
 ```typescript
 import { obj } from '@isopodlabs/utilities';
 
-// Map object values
-const doubled = obj.map({ a: 1, b: 2 }, ([k, v]) => [k, v * 2]);
-
-// Filter object entries
-const filtered = obj.filter({ a: 1, b: 2, c: 3 }, ([k, v]) => v > 1);
-
-// Deep merge objects
+// Deep merge objects (into a new one)
 const merged = obj.merge({ a: 1, b: { c: 2 } }, { b: { d: 3 } });
 
 // Clone object with prototype
@@ -144,7 +125,10 @@ const copy = obj.clone(original);
 ### String Utilities
 
 ```typescript
-import { replace, async_replace, splitFirstOf, splitLastOf, StringParser } from '@isopodlabs/utilities';
+import { replace, async_replace, firstOf, splitFirstOf, splitLastOf, StringParser } from '@isopodlabs/utilities';
+
+// First of any of the characters (-1 for none)
+const i = firstOf('a;b.c', ';.'); // 1
 
 // Advanced replace with callback
 const result = replace('hello world', /\w+/g, m => m[0].toUpperCase());
@@ -170,7 +154,7 @@ import { bits } from '@isopodlabs/utilities';
 // Find lowest set bit index
 const index = bits.lowestSet32(0b1010); // returns 1
 
-// Find highest set bit index
+// Find how many bits are needed (highest set bit index + 1)
 const index = bits.highestSet32(0b1010); // returns 4
 
 // Count set bits
@@ -199,6 +183,9 @@ const re = glob.toRe('*.js');
 
 // Multiple globs
 const re = glob.toReMulti(['*.js', '*.ts']);
+
+// ** spans directories (or none), [[:class:]] and {a,b} work as in a shell
+glob.toRe('src/**/*.{ts,tsx}').test('src/a.ts'); // true
 ```
 
 ### Case-Insensitive Utilities (`insensitive`)
@@ -219,14 +206,39 @@ map.get('KEY'); // 'value'
 const set = new insensitive.Set(['Hello', 'World']);
 set.has('hello'); // true
 
-// Case-insensitive record
+// Case-insensitive record (its keys are made upper case)
 const rec = insensitive.Record({ Name: 'John' });
 rec['name']; // 'John'
-
-// Preserve original case
-const rec2 = insensitive.Record2({ Name: 'John' });
-Object.keys(rec2); // ['Name']
+Object.keys(rec); // ['NAME']
 ```
+
+### Long Work (`progress`)
+
+One function that work calls now and then: it checks for cancellation (throwing the signal's AbortError), gives the thread back once
+the work has had its slice (15 ms), and passes on how far the work has got. It is made where the work starts; the work only hands it on.
+
+```typescript
+import { progress, part, isAbort, type Progress } from '@isopodlabs/utilities/progress';
+
+async function work(rows: number, p?: Progress) {
+	for (let y = 0; y < rows; y++) {
+		// ...a row of work...
+		await p?.(y / rows, 'rows');
+	}
+}
+
+const controller = new AbortController();
+const p = progress({signal: controller.signal, report: (fraction, stage) => console.log(stage, fraction)});
+try {
+	await work(1000, part(p, 0, 0.5));		// the first half of the whole
+} catch (e) {
+	if (!isAbort(e))
+		throw e;
+}
+```
+
+A library that only takes a `Progress` can declare the same interface itself (a function `(fraction?, stage?) => Promise<void>` with an
+optional `signal`) rather than depend on this package.
 
 ### Additional Utilities
 
@@ -255,27 +267,6 @@ const cache = makeCache(key => loadExpensiveData(key));
 const data = cache.get('mykey');
 cache.remove('mykey');
 cache.clear();
-
-// Set operations
-const united = union(new Set([1, 2]), new Set([2, 3]));
-const [remaining, removed] = difference(new Set([1, 2, 3]), new Set([2, 4]));
-```
-
-#### `DeferredPromise`
-
-A promise that can be resolved/rejected externally:
-
-```typescript
-import { DeferredPromise } from '@isopodlabs/utilities';
-
-const deferred = new DeferredPromise<number>();
-deferred.then(value => console.log(value));
-
-// Later...
-deferred.resolve(42);
-
-// Reset and reuse
-deferred.reset();
 ```
 
 #### Regex Template Tag
@@ -285,35 +276,16 @@ Create readable regular expressions:
 ```typescript
 import { regex } from '@isopodlabs/utilities';
 
-// Multi-line regex with comments
+// Multi-line regex with comments (a # escaped or in a class is kept)
 const re = regex`
 \d+          # one or more digits
 \.           # decimal point
 \d{2}        # exactly 2 digits
+${/[a-z]+/}   # a RegExp put in is taken as its source
 `;
 
 // With custom flags
 const re = regex('i')`hello|world`;
-```
-
-#### Parallel/Serial Execution
-
-```typescript
-import { parallel, serial } from '@isopodlabs/utilities';
-
-// Run functions in parallel
-const results = await parallel(
-() => fetchA(),
-() => fetchB(),
-() => fetchC()
-);
-
-// Run functions serially
-const results = await serial(
-() => fetchA(),
-() => fetchB(),
-() => fetchC()
-);
 ```
 
 ## API Reference
@@ -323,20 +295,21 @@ const results = await serial(
 - `glob` - Glob pattern utilities
 - `bits` - Bit manipulation utilities
 - `array` - Array utilities
-- `async` - Async iterator utilities
+- `async` - Async map/filter over iterables
 - `insensitive` - Case-insensitive string/collection utilities
+- `progress` - Progress, cancellation and pacing of long work
+- `colors` - Colour names and `lookupColor`
+- `random` - `MT19937` (std::mt19937)
 
 ### Exported Functions
-- Generic: `compare`, `reverse`, `union`, `difference`
-- Algorithm: `partition`, `lowerBound`, `min`, `max`, `argmin`, `argmax`
-- Iterator: `map`, `filter`, `reduce`, `find`, `forEach`
-- Object: `map`, `filter`, `merge`, `clone`,
-- String: `replace`, `async_replace`, `splitFirstOf`, `splitLastOf`, `trim0`, `previousChar`, `tag`
-- Execution: `parallel`, `serial`
+- Generic: `compare`, `less`, `reverse_compare`, `reverse`
+- Array: `array.remove`, `compare`, `equal`, `reverse`, `rotate`, `lowerBound`, `min`, `max`, `argmin`, `argmax`
+- Object: `obj.merge`, `isEmpty`, `clone`
+- String: `firstOf`, `lastOf`, `replace`, `async_replace`, `async_replace_async`, `replace_back`, `splitFirstOf`, `splitLastOf`, `splitEvery`, `trim0`, `previousChar`, `tag`
 - Regex: `regex`, `reDup`
+- Cache: `makeCache`, `Memoize`
 
 ### Exported Classes
-- `DeferredPromise` - Externally resolvable promise
 - `Lazy` - Lazy evaluation wrapper
 - `CallCombiner` - Debounce/combine rapid calls
 - `StringParser` - String parsing helper

@@ -2,6 +2,10 @@
 // Bit twiddling functions
 //-----------------------------------------------------------------------------
 
+// The 32-bit functions take the low 32 bits of a number. Across them all: highestSet is the number of bits that are needed (the index of
+// the highest set bit plus one, 0 for none), lowestSet the index of the lowest set bit; for a negative number the highest are of its
+// complement (as two's complement extends the sign without end), the lowest of the number itself.
+
 // Returns the index (0-31) of the lowest set bit, or 32 if none
 export function lowestSet32(x: number): number {
 	return x === 0 ? 32 : 31 - Math.clz32(x & -x);
@@ -67,90 +71,6 @@ export function reverse32(x: number): number {
 }
 
 
-/*
-const testersShift: bigint[] = [];	//32 << i
-const testers:		bigint[] = [];	//1 << (32 << i)
-const masks:		bigint[][] = [];
-
-export function highestSetCached(x: bigint): number {
-	if (x < 0n)
-		x = ~x;
-
-	let k = 0
-	for (;;) {
-		if (!testers[k]) {
-			testersShift[k]	= BigInt(32 << k);
-			testers[k]		= 1n << testersShift[k];
-		}
-		if (x < testers[k])
-			break
-		k++
-	}
-
-	if (k === 0)
-		return highestSet32(Number(x));
-
-	// determine length by bisection
-	k--
-	let i = 1 << k;
-	let a = x >> testersShift[k];
-	while (k--) {
-		let b = a >> testersShift[k]
-		if (b) {
-			i += 1 << k;
-			a = b;
-		}
-	}
-
-	return (i + 1) * 32 - Math.clz32(Number(a));
-}
-
-
-export function bitcountCached(x: bigint): number {
-	let k = 0;
-	for (let t = x >> 32n; t;)
-		t >>= BigInt(32 << k++);
-
-	if (!masks[k]) {
-		const limit = 1n << BigInt(32 << k);
-		const nmasks = highestSet32(k + 5);
-		masks[k] = Array.from({ length: nmasks }, (_, j) => limit / ((1n << BigInt(1 << j)) + 1n));
-	}
-
-	masks[k].forEach((mask, j) =>
-		x = (x & mask) + ((x >> BigInt(1 << j)) & mask)
-	);
-
-	for (let i = masks[k].length; i < k + 5; ++i)
-		x += x >> BigInt(1 << i);
-
-	return Number(x & 0xFFFFFFFFn);
-}
-*/
-
-/*
-function highestSetBig32(x: bigint): number {
-	let s = 0;
-	let k = 0;
-
-	for (let t = x >> 32n; t; t >>= BigInt(s)) {
-		s = 32 << k++;
-		x = t;
-	}
-
-	if (k) {
-		while (--k) {
-			const b = x >> BigInt(16 << k);
-			if (b) {
-				s += 16 << k;
-				x = b;
-			}
-		}
-	}
-	return (s + 32) - Math.clz32(Number(x));
-}
-*/
-
 function highestSetBig1024(x: bigint): number {
 	let s = 0;
 	let k = 0;
@@ -182,12 +102,14 @@ export function highestSet(x: bigint|number): number {
 		:	highestSetBig1024(BigInt(x));
 }
 
+// Returns the index of the lowest set bit (of a negative number too), or -1 if none
 export function lowestSet(x: number|bigint): number {
 	if (typeof x === 'number') {
-		x = x < 0 ? (~x & (x + 1)) : x & -x;
-		return	(x < 0x100000000 ? highestSet32(x) : highestSet1024(x)) - 1;
+		if (x >= -0x80000000 && x < 0x80000000)
+			return x ? 31 - Math.clz32(x & -x) : -1;
+		x = BigInt(x);
 	}
-	return	highestSetBig1024(x < 0 ? (~x & (x + 1n)) : x & -x) - 1;
+	return x ? highestSetBig1024(x & -x) - 1 : -1;
 }
 
 export function countSet(x: bigint|number): number {
@@ -264,59 +186,39 @@ export function nthSet(x: bigint|number, i: number): number {
 	return n;
 }
 
+// The bits of a non-negative number in the other order, within as many as it needs (so the highest set becomes bit 0)
 export function reverse(x: number): number;
 export function reverse(x: bigint): bigint;
 export function reverse(x: number|bigint) {
-	if (x < 0x100000000)
-		return reverse32(Number(x));
-
-	x = BigInt(x);
-	let k	= 5;
-	for (let t = x >> 32n; t;)
-		t >>= BigInt(1 << k++);
-
-	let n	= 1 << k;
-	let s	= 0;
-
-	if (k === 5) {
-		s += highestSet32(Number(x));
-		
-	} else {
-		let t	= x;
-		while (k >= 10) {
-			--k;
-			const b = t >> BigInt(1 << k);
-			if (b) {
-				s += 1 << k;
-				t = b;
-			}
+	if (typeof x === 'number') {
+		if (x < 0x100000000) {
+			const n = highestSet32(x);
+			return n ? reverse32(x) >>> (32 - n) : 0;
 		}
-		s += highestSet1024(Number(t));
+		return Number(reverseBig(BigInt(x)));
 	}
-	
-	const	shift	= n - s;
-	let		mask	= (1n << BigInt(n)) - 1n;
-	while (n >>= 1) {
-		const nb = BigInt(n);
-		mask ^= (mask << nb);
-		x = ((x >> nb) & mask) | ((x << nb) & ~mask);
-	}
-	return x >> BigInt(shift);
+	return x < 0x100000000n ? BigInt(reverse(Number(x))) : reverseBig(x);
 }
 
-// Returns the index of the highest clear bit
-export function highestClear(x: number|bigint): number {
-	return highestSet(~x);
+function reverseBig(x: bigint) {
+	const s = highestSet(x);
+	let n = 32;
+	while (n < s)
+		n <<= 1;
+	// halves swapped, then quarters, and so on, within n bits
+	const full = (1n << BigInt(n)) - 1n;
+	let mask = full;
+	for (let w = n >> 1; w; w >>= 1) {
+		const wb = BigInt(w);
+		mask = (mask ^ (mask << wb)) & full;
+		x = ((x >> wb) & mask) | ((x << wb) & ~mask & full);
+	}
+	return x >> BigInt(n - s);
 }
 
 // Returns the index of the lowest clear bit
 export function lowestClear(x: number|bigint): number {
 	return lowestSet(~x);
-}
-
-// Returns the number of clear bits
-export function countClear(x: bigint|number): number {
-	return countSet(~x);
 }
 
 // Clears the lowest set bit

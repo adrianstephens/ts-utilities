@@ -1,21 +1,17 @@
-import * as async from './async';
+export * from './string.ts';
 
-export * from './iterator';
-export * from './string';
-export {lowerBound, argmin, min, argmax, max} from './array';
-export {partition} from './iterator';
-
-export * as obj from './obj';
-export * as glob from './glob';
-export * as bits from './bits';
-export * as array from './array';
-export * as async from './async';
-export * as insensitive from './insensitive';
-export * as random from './random';
-export * as colors from './colors';
+export * as array from './array.ts';
+export * as async from './async.ts';
+export * as bits from './bits.ts';
+export * as colors from './colors.ts';
+export * as glob from './glob.ts';
+export * as insensitive from './insensitive.ts';
+export * as obj from './obj.ts';
+export * as progress from './progress.ts';
+export * as random from './random.ts';
 
 //-----------------------------------------------------------------------------
-// handy generic functions
+// comparisons
 //-----------------------------------------------------------------------------
 
 export function compare<T>(a: T, b: T) : number {
@@ -34,42 +30,13 @@ export function reverse<T,R>(func: (a: T, b: T) => R) {
 	return (a: T, b: T) => func(b, a);
 }
 
-export async function parallel(...fns: (()=>any)[]): Promise<any[]> {
-	return async.map(fns, f => f());
-}
-
-export async function serial(...fns: (()=>any)[]): Promise<any[]> {
-	return async.mapSerial(fns, f => f());
-}
-
-//-----------------------------------------------------------------------------
-// set helpers
-//-----------------------------------------------------------------------------
-
-export function union<T>(a: Set<T>, b: Set<T>): Set<T> {
-	return new Set([...a, ...b]);
-}
-
-export function difference<T>(a: Set<T>, b: Set<T>): [Set<T>, Set<T>] {
-	const remaining = new Set(a);
-	const removed	= new Set<T>();
-	for (const item of b) {
-		if (remaining.delete(item))
-			removed.add(item);
-	}
-	return [remaining, removed];
-}
-
 //-----------------------------------------------------------------------------
 // regex functions
 //-----------------------------------------------------------------------------
-/*
-export function regex(strings: TemplateStringsArray, ...args: any[]): RegExp {
-	const s = strings.raw.reduce((s, str, i) => s + str + (args[i] || ''), '');
-	const lines = s.split('\n');
-	return new RegExp(lines.map(line => line.split('#')[0].trim()).join(''), 'g');
-}
-*/
+
+/** A regular expression written over several lines: each line's leading and trailing space is dropped, as is a comment (from a # that is
+ *  not escaped or in a class, to the end of its line). What is put in with ${} is taken as it is (a RegExp as its source). Flags are 'g',
+ *  or given as regex('gi')`...`. */
 export function regex(strings: TemplateStringsArray, ...args: any[]): RegExp
 export function regex(flags: string): (strings: TemplateStringsArray, ...args: any[]) => RegExp
 export function regex(param: TemplateStringsArray|string, ...args: any[]) {
@@ -79,10 +46,28 @@ export function regex(param: TemplateStringsArray|string, ...args: any[]) {
 	return inner(param, ...args);
 
 	function inner(strings: TemplateStringsArray, ...args: any[]): RegExp {
-		const s = strings.raw.reduce((s, str, i) => s + str + (args[i] || ''), '');
-		const lines = s.split('\n');
-		return new RegExp(lines.map(line => line.split('#')[0].trim()).join(''), flags);
-	};
+		// the text with a mark where each argument goes, so that comments and space are only looked for in the template's own text
+		const text = strings.raw.map((s, i) => i ? `\u0000${i - 1}\u0001${s}` : s).join('');
+		let out = '', inClass = false;
+		for (let i = 0; i < text.length; i++) {
+			const c = text[i];
+			if (c === '\\') {
+				out += c + (text[++i] ?? '');
+			} else if (c === '#' && !inClass) {
+				while (i + 1 < text.length && text[i + 1] !== '\n')
+					i++;
+			} else {
+				if (c === '[')
+					inClass = true;
+				else if (c === ']')
+					inClass = false;
+				out += c;
+			}
+		}
+		const source = out.split('\n').map(line => line.trim()).join('')
+			.replace(/\u0000(\d+)\u0001/g, (_, i) => { const a = args[+i]; return a instanceof RegExp ? a.source : String(a ?? ''); });
+		return new RegExp(source, flags);
+	}
 }
 
 export function reDup(re: RegExp) { return new RegExp(re.source, re.flags); }
@@ -91,46 +76,17 @@ export function reDup(re: RegExp) { return new RegExp(re.source, re.flags); }
 // handy classes and functions
 //-----------------------------------------------------------------------------
 
-export class DeferredPromise<T> {
-	private promise:	Promise<T>;
-	private resolver?:	(value: T) => void;
-	private rejecter?:	(reason?: any) => void;
-
-	constructor(t?: T) {
-		this.promise = t === undefined ? new Promise<T>((resolve, reject) => {
-			this.resolver = resolve;
-			this.rejecter = reject;
-		}) : Promise.resolve(t);
-	}
-	resolve(value: T) {
-		if (this.resolver) {
-			this.resolver(value);
-			this.resolver = undefined;
-		}
-	}
-	reset() {
-		this.promise = new Promise<T>((resolve, reject) => {
-			this.resolver = resolve;
-			this.rejecter = reject;
-		});
-	}
-	then<T2 = void>(onfulfilled?: (t: T) => T2 | PromiseLike<T2>): Promise<T2> {
-		return this.promise.then(onfulfilled);
-	}
-	reject(error: any) {
-		if (this.rejecter)
-			this.rejecter(error);
-	}
-}
-
-
+// a value made the first time it is asked for
 export class Lazy<T> {
-	private _value: T | undefined;
+	private made = false;
+	private _value?: T;
 	constructor(private factory: () => T) {}
-	get value() {
-		if (this._value === undefined)
-			this._value = this.factory();
-		return this._value;
+	get value(): T {
+		if (!this.made) {
+			this._value	= this.factory();
+			this.made	= true;
+		}
+		return this._value!;
 	}
 	// Add 'then' method only when T is a Promise
 	then<U>(this: T extends Promise<infer _R> ? Lazy<T> : never, onFulfilled: (value: T extends Promise<infer R> ? R : never) => U): Promise<U> {
@@ -143,6 +99,7 @@ export function Memoize<T>(func: () => T) {
 	return () => lazy.value;
 }
 
+// calls put off until they stop coming for a while: only the last is made
 export class CallCombiner0 {
 	private timeout?: ReturnType<typeof setTimeout>;
 
@@ -167,15 +124,16 @@ export class CallCombiner extends CallCombiner0 {
 	}
 }
 
+// what load makes of each key, made once
 export function makeCache<T>(load: (key: string)=>T) {
-	const cache: Record<string, T> = {};
+	const cache = new Map<string, T>();
 	return {
 		get: 	(key: string) => {
-			if (!cache[key])
-				cache[key] = load(key);
-			return cache[key];
+			if (!cache.has(key))
+				cache.set(key, load(key));
+			return cache.get(key)!;
 		},
-		remove: (key: string) => delete cache[key],
-		clear:	() => Object.keys(cache).forEach(k => delete cache[k]),
+		remove: (key: string) => cache.delete(key),
+		clear:	() => cache.clear(),
 	};
 }

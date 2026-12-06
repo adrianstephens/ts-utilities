@@ -1,0 +1,12 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"module": "es2020",
+		"moduleResolution": "bundler",
+		"outDir": "./esm",
+		"tsBuildInfoFile": "./esm/tsconfig.esm.tsbuildinfo"
+	},
+	"include": [
+		"src/**/*.ts"
+	]
+}

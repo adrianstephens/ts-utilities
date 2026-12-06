@@ -36,30 +36,28 @@ export function compare(a: string2, b: string2) {
 	return ai < bi ? -1 : ai > bi ? 1 : 0;
 }
 
+// A record whose keys are matched without regard to case: it is the record given, with its keys made upper case (as every key set through
+// it is), so that is what enumerating it gives.
 export function Record<T>(obj: Record<string, T>) {
+	for (const key of Object.keys(obj)) {
+		const upper = key.toUpperCase();
+		if (upper !== key) {
+			obj[upper] = obj[key];
+			delete obj[key];
+		}
+	}
 	return new Proxy(obj, {
-		get:		(target, name:string)				=> target[name.toUpperCase()],
-		set:		(target, name:string, value:T)		=> (target[name.toUpperCase()] = value, true),
-		has:		(target, name:string)				=> name.toUpperCase() in target,
-		ownKeys:	(target)							=> Object.keys(target),
-		getOwnPropertyDescriptor: (target, name:string) => Object.getOwnPropertyDescriptor(target, name),
-	});
-}
-
-// keeps original record
-export function Record2<T>(obj: Record<string, T>) {
-	return new Proxy(Object.entries(obj).reduce((acc, [key, value]) => ((acc[key.toUpperCase()] = value), acc), {} as Record<string, T>), {
-		get: 		(target, name:string)				=> target[name.toUpperCase()],
-		set: 		(target, name:string, value:T)		=> (target[name.toUpperCase()] = value, true),
-		has: 		(target, name:string)				=> name.toUpperCase() in target,
-		ownKeys:	(_target) 							=> Object.keys(obj),
-		getOwnPropertyDescriptor: (target, name:string) => Object.getOwnPropertyDescriptor(target, name)
+		get:		(target, name)				=> typeof name === 'string' ? target[name.toUpperCase()] : (target as any)[name],
+		set:		(target, name, value: T)	=> (typeof name === 'string' ? target[name.toUpperCase()] = value : (target as any)[name] = value, true),
+		has:		(target, name)				=> (typeof name === 'string' ? name.toUpperCase() : name) in target,
+		deleteProperty: (target, name)			=> delete (target as any)[typeof name === 'string' ? name.toUpperCase() : name],
+		getOwnPropertyDescriptor: (target, name) => Object.getOwnPropertyDescriptor(target, typeof name === 'string' ? name.toUpperCase() : name),
 	});
 }
 
 export class Map<T> extends globalThis.Map<string, T> {
 	constructor(entries?: Iterable<[string, T]>) {
-		super(Array.from(entries || []).map(([k, v]) => [k.toUpperCase(), v] as [string, T]));
+		super(entries);		// (which adds them through set)
 	}
 	delete(key: string) 		{ return super.delete(key.toUpperCase()); }
 	get(key: string) 			{ return super.get(key.toUpperCase()); }
@@ -69,7 +67,7 @@ export class Map<T> extends globalThis.Map<string, T> {
 
 export class Set extends globalThis.Set<string> {
 	constructor(values?: Iterable<string>) {
-		super(Array.from(values || []).map(v => v.toUpperCase()));
+		super(values);		// (which adds them through add)
 	}
 	add(value: string) 			{ return super.add(value.toUpperCase()); }
 	delete(value: string)		{ return super.delete(value.toUpperCase()); }

@@ -4,5 +4,9 @@
 		"outDir": ".",
 		"rootDir": "../",
 		"types": ["node"],
+		// (the sources import each other as .ts, which tsc rewrites to .js on emit; ts-node runs them as they are)
+		"rewriteRelativeImportExtensions": false,
+		"allowImportingTsExtensions": true,
+		"noEmit": true,
 	}
 }
